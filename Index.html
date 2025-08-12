@@ -1,0 +1,500 @@
+# Writing the upgraded HTML file with Speaking Practice (Web Speech API), shared vocabulary, expanded sentences,
+# separate progress per mode (listening/speaking), and difficulty-based speech matching.
+html_with_speaking = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>Bahasa Play — Listening & Speaking Practice</title>
+<style>
+  :root{
+    --bg:#f4fbff;--card:#fff;--primary:#0b74de;--accent:#06b6d4;
+    --good:#10b981;--warn:#f59e0b;--bad:#ef4444;--muted:#475569;
+  }
+  *{box-sizing:border-box}
+  body{font-family:Inter, Roboto, Arial, sans-serif;background:linear-gradient(180deg,#eef9ff,#f7fbff);margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+  header{width:100%;max-width:980px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .brand{font-weight:700;color:var(--primary);font-size:18px}
+  .top-controls{display:flex;gap:8px;align-items:center}
+  .btn{background:var(--primary);color:white;border:none;padding:8px 12px;border-radius:10px;font-weight:600;cursor:pointer}
+  .ghost{background:transparent;border:1px solid rgba(0,0,0,0.06);padding:8px 10px;border-radius:10px;color:var(--muted);cursor:pointer}
+  main{width:100%;max-width:980px;padding:12px;display:grid;grid-template-columns:320px 1fr;gap:12px;align-items:start}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .panel{background:var(--card);border-radius:12px;padding:12px;box-shadow:0 8px 30px rgba(2,6,23,0.06)}
+  .label{font-size:13px;color:var(--muted);margin-bottom:8px}
+  .options{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;padding-right:6px}
+  .opt{padding:8px;border-radius:8px;border:1px solid rgba(0,0,0,0.04);background:#fcfeff;cursor:pointer}
+  .bar{height:8px;background:#eef2ff;border-radius:6px;margin-top:6px;overflow:hidden}
+  .bar > i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--accent),#7c3aed)}
+  .mode-tabs{display:flex;gap:8px;margin-bottom:10px}
+  .tab{padding:8px 10px;border-radius:8px;border:1px solid rgba(0,0,0,0.06);cursor:pointer;background:transparent}
+  .tab.active{background:var(--primary);color:white}
+  .game{background:var(--card);border-radius:12px;padding:14px;box-shadow:0 8px 30px rgba(2,6,23,0.06);display:flex;flex-direction:column;gap:12px}
+  .score-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .score{font-size:20px;font-weight:700;color:var(--muted)}
+  .best{font-size:13px;color:var(--muted)}
+  .question{font-size:20px;font-weight:700;text-align:center;padding:6px 8px}
+  .sub{font-size:13px;color:var(--muted);text-align:center}
+  .answers{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+  @media (max-width:500px){.answers{grid-template-columns:1fr}}
+  .answer-btn{padding:12px;border-radius:10px;border:none;background:var(--accent);color:white;font-size:15px;cursor:pointer}
+  .answer-btn.correct{background:var(--good)} .answer-btn.wrong{background:var(--bad)}
+  .controls{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:8px;flex-wrap:wrap}
+  .small{font-size:13px;color:var(--muted)}
+  footer{width:100%;max-width:980px;padding:12px;text-align:center;color:var(--muted);font-size:13px}
+
+/* speaking UI */
+.speak-area{display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px}
+.mic-btn{padding:12px 18px;border-radius:12px;border:none;background:#ef476f;color:white;font-weight:700;cursor:pointer;box-shadow:0 6px 12px rgba(0,0,0,0.06)}
+.mic-btn.recording{background:#ef9a9a}
+.result{font-size:16px;font-weight:700}
+.timer{font-size:14px;color:var(--muted)}
+
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Bahasa Play — Speak & Listen</div>
+  <div class="top-controls">
+    <button id="enableAudio" class="btn">Enable Audio</button>
+    <button id="resetAll" class="ghost">Reset All</button>
+  </div>
+</header>
+
+<main>
+  <div class="panel">
+    <div class="label">Mode</div>
+    <div class="mode-tabs" role="tablist">
+      <div id="tab-listen" class="tab active" role="tab">Listening</div>
+      <div id="tab-speak" class="tab" role="tab">Speaking</div>
+    </div>
+
+    <div class="label">Select Level</div>
+    <div class="options" id="levelOptions"></div>
+
+    <div style="height:12px"></div>
+    <div class="label">Select Category</div>
+    <div class="options" id="catOptions"></div>
+
+    <div style="height:12px"></div>
+    <div class="label">Selected combo progress</div>
+    <div class="small" id="comboProgress">0 / 20 correct</div>
+    <div class="bar"><i id="comboBar" style="width:0%"></i></div>
+    <div style="height:12px"></div>
+    <div class="label">Speaking progress</div>
+    <div class="small" id="speakComboProgress">0 / 20 correct</div>
+    <div class="bar"><i id="speakComboBar" style="width:0%"></i></div>
+
+    <div style="height:12px"></div>
+    <div class="small">Tip: Speaking uses the browser speech recognition (Chrome Android). If it doesn't work on your browser, try Chrome on Android.</div>
+  </div>
+
+  <div class="game">
+    <div class="score-row">
+      <div class="score">Score: <span id="score">0</span></div>
+      <div class="best">Global Best: <span id="best">0</span></div>
+    </div>
+
+    <div id="listenArea">
+      <div class="question" id="question">Choose Level & Category to start</div>
+      <div class="sub" id="sub">Listening mode — multiple choice</div>
+      <div class="answers" id="answers"></div>
+      <div class="controls">
+        <button id="nextBtn" class="ghost">Skip</button>
+        <button id="revealBtn" class="ghost">Reveal</button>
+        <button id="resetComboBtn" class="ghost">Reset Combo</button>
+      </div>
+    </div>
+
+    <div id="speakArea" style="display:none">
+      <div class="question" id="sQuestion">Speaking practice</div>
+      <div class="sub" id="sSub">Tap the mic, listen, then speak the Indonesian phrase</div>
+      <div class="speak-area">
+        <button id="micBtn" class="mic-btn">🎤 Speak</button>
+        <div class="timer" id="sTimer"></div>
+        <div class="result" id="sResult"></div>
+        <div class="small" id="sHint"></div>
+      </div>
+      <div class="controls">
+        <button id="nextSpeakBtn" class="ghost">Skip</button>
+        <button id="resetSpeakComboBtn" class="ghost">Reset Speak Combo</button>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<footer>Speaking mode difficulty: Easy = keyword match, Medium = majority words match, Hard = strict full match.</footer>
+
+<script>
+/* CONFIG */
+const TARGET = 20;
+const LEVELS = ['easy','medium','hard'];
+const LEVEL_LABEL = {easy:'Easy',medium:'Medium',hard:'Hard'};
+const CATS = ['greetings','food','numbers','travel','shopping','emergency','daily'];
+const CAT_LABEL = {greetings:'Greetings',food:'Food & Drink',numbers:'Numbers',travel:'Travel & Directions',shopping:'Shopping',emergency:'Emergency',daily:'Daily Activities'};
+
+/* VOCAB - expanded with many sentences (shared between modes) */
+const VOCAB = [
+  {en:"Hello", id:"Halo", level:"easy", cat:"greetings"},
+  {en:"Hi", id:"Hai", level:"easy", cat:"greetings"},
+  {en:"Good morning", id:"Selamat pagi", level:"easy", cat:"greetings"},
+  {en:"Good afternoon", id:"Selamat siang", level:"easy", cat:"greetings"},
+  {en:"Good evening", id:"Selamat sore", level:"easy", cat:"greetings"},
+  {en:"Good night", id:"Selamat malam", level:"easy", cat:"greetings"},
+  {en:"Thank you", id:"Terima kasih", level:"easy", cat:"greetings"},
+  {en:"You're welcome", id:"Sama-sama", level:"easy", cat:"greetings"},
+  {en:"Please", id:"Tolong", level:"easy", cat:"greetings"},
+  {en:"How are you?", id:"Apa kabar?", level:"medium", cat:"greetings"},
+  {en:"I'm fine, thank you", id:"Saya baik, terima kasih", level:"medium", cat:"greetings"},
+  {en:"What's your name?", id:"Siapa nama Anda?", level:"medium", cat:"greetings"},
+  {en:"My name is...", id:"Nama saya...", level:"medium", cat:"greetings"},
+  {en:"Nice to meet you", id:"Senang bertemu dengan Anda", level:"hard", cat:"greetings"},
+  {en:"Long time no see", id:"Lama tidak bertemu", level:"hard", cat:"greetings"},
+
+  {en:"Water", id:"Air", level:"easy", cat:"food"},
+  {en:"Rice", id:"Nasi", level:"easy", cat:"food"},
+  {en:"Food", id:"Makanan", level:"easy", cat:"food"},
+  {en:"Delicious", id:"Enak", level:"easy", cat:"food"},
+  {en:"Coffee", id:"Kopi", level:"easy", cat:"food"},
+  {en:"Tea", id:"Teh", level:"easy", cat:"food"},
+  {en:"I'm hungry", id:"Saya lapar", level:"medium", cat:"food"},
+  {en:"I'm thirsty", id:"Saya haus", level:"medium", cat:"food"},
+  {en:"I would like to order", id:"Saya ingin memesan", level:"medium", cat:"food"},
+  {en:"Can I see the menu?", id:"Bolehkah saya melihat menu?", level:"medium", cat:"food"},
+  {en:"The bill, please", id:"Minta bon, tolong", level:"medium", cat:"food"},
+  {en:"Is this spicy?", id:"Apakah ini pedas?", level:"hard", cat:"food"},
+  {en:"Do you accept credit cards?", id:"Apakah menerima kartu kredit?", level:"hard", cat:"food"},
+
+  {en:"One", id:"Satu", level:"easy", cat:"numbers"},
+  {en:"Two", id:"Dua", level:"easy", cat:"numbers"},
+  {en:"Three", id:"Tiga", level:"easy", cat:"numbers"},
+  {en:"Four", id:"Empat", level:"easy", cat:"numbers"},
+  {en:"Five", id:"Lima", level:"easy", cat:"numbers"},
+  {en:"Ten", id:"Sepuluh", level:"easy", cat:"numbers"},
+  {en:"Twenty", id:"Dua puluh", level:"medium", cat:"numbers"},
+  {en:"Fifty", id:"Lima puluh", level:"medium", cat:"numbers"},
+  {en:"One hundred", id:"Seratus", level:"medium", cat:"numbers"},
+  {en:"Two hundred fifty", id:"Dua ratus lima puluh", level:"hard", cat:"numbers"},
+  {en:"One thousand", id:"Seribu", level:"hard", cat:"numbers"},
+
+  {en:"Where is the bathroom?", id:"Di mana kamar mandi?", level:"easy", cat:"travel"},
+  {en:"Where is the train station?", id:"Di mana stasiun kereta?", level:"easy", cat:"travel"},
+  {en:"I need a taxi", id:"Saya butuh taksi", level:"easy", cat:"travel"},
+  {en:"How much is the fare?", id:"Berapa ongkosnya?", level:"medium", cat:"travel"},
+  {en:"Please take me to this address", id:"Tolong antar saya ke alamat ini", level:"medium", cat:"travel"},
+  {en:"Is it far?", id:"Apakah jauh?", level:"medium", cat:"travel"},
+  {en:"Turn left", id:"Belok kiri", level:"easy", cat:"travel"},
+  {en:"Turn right", id:"Belok kanan", level:"easy", cat:"travel"},
+  {en:"Go straight", id:"Lurus terus", level:"easy", cat:"travel"},
+  {en:"I'm lost", id:"Saya tersesat", level:"medium", cat:"travel"},
+  {en:"Please call a doctor", id:"Tolong panggil dokter", level:"hard", cat:"travel"},
+
+  {en:"How much is this?", id:"Berapa harganya?", level:"easy", cat:"shopping"},
+  {en:"Can you lower the price?", id:"Bisa kurang harganya?", level:"medium", cat:"shopping"},
+  {en:"I'll take it", id:"Saya ambil ini", level:"medium", cat:"shopping"},
+  {en:"Do you have a bigger size?", id:"Punya ukuran lebih besar?", level:"medium", cat:"shopping"},
+  {en:"Where can I try this on?", id:"Di mana saya bisa mencoba?", level:"hard", cat:"shopping"},
+  {en:"Is there a warranty?", id:"Ada garansi?", level:"hard", cat:"shopping"},
+
+  {en:"Help!", id:"Tolong!", level:"easy", cat:"emergency"},
+  {en:"Call the police", id:"Panggil polisi", level:"easy", cat:"emergency"},
+  {en:"I need a doctor", id:"Saya perlu dokter", level:"easy", cat:"emergency"},
+  {en:"I'm injured", id:"Saya terluka", level:"medium", cat:"emergency"},
+  {en:"There is a fire", id:"Ada kebakaran", level:"medium", cat:"emergency"},
+  {en:"I lost my passport", id:"Saya kehilangan paspor", level:"hard", cat:"emergency"},
+
+  {en:"I am going to work", id:"Saya pergi kerja", level:"easy", cat:"daily"},
+  {en:"I wake up at 7", id:"Saya bangun jam tujuh", level:"medium", cat:"daily"},
+  {en:"I want to take a shower", id:"Saya ingin mandi", level:"easy", cat:"daily"},
+  {en:"Let's meet tomorrow", id:"Mari bertemu besok", level:"medium", cat:"daily"},
+  {en:"I will call you later", id:"Saya akan menelepon nanti", level:"hard", cat:"daily"},
+
+  // extra sentences for variety
+  {en:"Do you speak English?", id:"Apakah Anda bisa berbahasa Inggris?", level:"medium", cat:"greetings"},
+  {en:"I don't understand", id:"Saya tidak mengerti", level:"medium", cat:"greetings"},
+  {en:"Can you help me?", id:"Bisakah Anda membantu saya?", level:"hard", cat:"travel"},
+  {en:"Where can I buy a SIM card?", id:"Di mana saya bisa membeli kartu SIM?", level:"hard", cat:"travel"}
+];
+
+/* UI elements */
+const levelOptionsEl = document.getElementById('levelOptions');
+const catOptionsEl = document.getElementById('catOptions');
+const comboProgressEl = document.getElementById('comboProgress');
+const comboBarEl = document.getElementById('comboBar');
+const speakComboProgressEl = document.getElementById('speakComboProgress');
+const speakComboBarEl = document.getElementById('speakComboBar');
+const scoreEl = document.getElementById('score');
+const bestEl = document.getElementById('best');
+const questionEl = document.getElementById('question');
+const subEl = document.getElementById('sub');
+const answersEl = document.getElementById('answers');
+const listenArea = document.getElementById('listenArea');
+const speakArea = document.getElementById('speakArea');
+const tabListen = document.getElementById('tab-listen');
+const tabSpeak = document.getElementById('tab-speak');
+const micBtn = document.getElementById('micBtn');
+const sQuestion = document.getElementById('sQuestion');
+const sSub = document.getElementById('sSub');
+const sTimer = document.getElementById('sTimer');
+const sResult = document.getElementById('sResult');
+const sHint = document.getElementById('sHint');
+
+/* state */
+let selectedLevel = 'easy', selectedCat = 'greetings';
+let pool = [], shuffled = [], idx = 0;
+let listeningAccept = true;
+let score = parseInt(localStorage.getItem('globalScore')||'0',10);
+let best = parseInt(localStorage.getItem('globalBest')||'0',10);
+let audioCtx = null, audioEnabled=false;
+
+/* storage helpers */
+function comboKey(mode, level, cat){ return `bp_${mode}_${level}_${cat}`; }
+function loadCombo(mode, level, cat){ const raw = localStorage.getItem(comboKey(mode,level,cat)); if(!raw) return {correct:0,attempts:0}; try{return JSON.parse(raw);}catch(e){return {correct:0,attempts:0}} }
+function saveCombo(mode, level, cat, obj){ localStorage.setItem(comboKey(mode,level,cat), JSON.stringify(obj)); }
+function progressPct(mode, level, cat){ const p = loadCombo(mode,level,cat); return Math.min(100, Math.round((p.correct/TARGET)*100)); }
+function pctColor(p){ if(p<=33) return 'var(--bad)'; if(p<=66) return 'var(--warn)'; return 'var(--good)'; }
+
+/* render options with small progress bars */
+function renderOptions(){
+  levelOptionsEl.innerHTML='';
+  LEVELS.forEach(l=>{
+    const prog = progressPct('listen', l, selectedCat);
+    const el = document.createElement('div'); el.className='opt';
+    el.innerHTML = `<div style="display:flex;justify-content:space-between"><div>${LEVEL_LABEL[l]}</div><div class="small">${loadCombo('listen',l,selectedCat).correct}/${TARGET}</div></div><div class="bar"><i style="width:${prog}%;background:${pctColor(prog)}"></i></div>`;
+    el.onclick = ()=>{ selectedLevel=l; buildPool(); updateDisplays(); };
+    levelOptionsEl.appendChild(el);
+  });
+  catOptionsEl.innerHTML='';
+  CATS.forEach(c=>{
+    const prog = progressPct('listen', selectedLevel, c);
+    const el = document.createElement('div'); el.className='opt';
+    el.innerHTML = `<div style="display:flex;justify-content:space-between"><div>${CAT_LABEL[c]}</div><div class="small">${loadCombo('listen',selectedLevel,c).correct}/${TARGET}</div></div><div class="bar"><i style="width:${prog}%;background:${pctColor(prog)}"></i></div>`;
+    el.onclick = ()=>{ selectedCat=c; buildPool(); updateDisplays(); };
+    catOptionsEl.appendChild(el);
+  });
+}
+
+/* audio init and sfx */
+function initAudio(){ if(audioCtx) return; audioCtx = new (window.AudioContext||window.webkitAudioContext)(); if(audioCtx.state==='suspended') audioCtx.resume().catch(()=>{}); audioEnabled=true; document.getElementById('enableAudio').textContent='Audio: ON'; playSfx('init'); }
+function playSfx(kind){ if(!audioCtx) return; const now = audioCtx.currentTime; if(kind==='init'){ const o=audioCtx.createOscillator(),g=audioCtx.createGain(); o.type='sine'; o.frequency.value=880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.0001,now); g.gain.exponentialRampToValueAtTime(0.06,now+0.02); g.gain.exponentialRampToValueAtTime(0.0001,now+0.18); o.start(now); o.stop(now+0.18); } else if(kind==='correct'){ const o1=audioCtx.createOscillator(),o2=audioCtx.createOscillator(),g=audioCtx.createGain(); o1.type='sine';o2.type='sine'; o1.frequency.value=880; o2.frequency.value=1100; o1.connect(g); o2.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.0001,now); g.gain.exponentialRampToValueAtTime(0.06,now+0.01); g.gain.exponentialRampToValueAtTime(0.0001,now+0.22); o1.start(now); o2.start(now); o1.stop(now+0.22); o2.stop(now+0.22); } else if(kind==='wrong'){ const o=audioCtx.createOscillator(),g=audioCtx.createGain(); o.type='sawtooth'; o.frequency.value=220; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.0001,now); g.gain.exponentialRampToValueAtTime(0.05,now+0.005); g.gain.exponentialRampToValueAtTime(0.0001,now+0.16); o.start(now); o.stop(now+0.16); } }
+
+/* TTS speak */
+function tts(text){ if(!audioEnabled || !('speechSynthesis' in window)) return; window.speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text); u.lang='id-ID'; u.rate=0.95; window.speechSynthesis.speak(u); }
+
+/* build question pool for selected combo */
+function buildPool(){
+  pool = VOCAB.filter(x=> x.level===selectedLevel && x.cat===selectedCat);
+  if(pool.length < 6){ const extra = VOCAB.filter(x=> x.cat===selectedCat && !pool.includes(x)); pool = pool.concat(extra); }
+  shuffled = shuffle(pool.slice()); idx = 0;
+}
+
+/* shuffle helper */
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]] } return a; }
+
+/* present next listening question */
+function nextListening(){
+  if(shuffled.length===0){ questionEl.textContent='No questions for this combo'; return; }
+  if(idx>=shuffled.length){ shuffled = shuffle(pool.slice()); idx=0; }
+  const q = shuffled[idx++];
+  listeningAccept = true;
+  questionEl.textContent = `Translate: "${q.en}"`;
+  subEl.textContent = '';
+  answersEl.innerHTML='';
+  // options: correct + 3 wrong from pool or vocab
+  const opts = [q.id];
+  const source = pool.concat(VOCAB);
+  while(opts.length<4){ const cand = source[Math.floor(Math.random()*source.length)].id; if(!opts.includes(cand)) opts.push(cand); }
+  shuffle(opts);
+  opts.forEach(opt=>{ const btn = document.createElement('button'); btn.className='answer-btn'; btn.textContent=opt; btn.onclick=()=> chooseListen(opt,q); answersEl.appendChild(btn); });
+  setTimeout(()=> tts(q.id),120);
+}
+
+/* handle listening answer */
+function chooseListen(choice,q){
+  if(!listeningAccept) return;
+  listeningAccept=false;
+  Array.from(answersEl.children).forEach(b=> b.disabled=true);
+  const correct = choice===q.id;
+  if(correct){ Array.from(answersEl.children).forEach(b=>{ if(b.textContent===choice) b.classList.add('correct'); }); playSfx('correct'); }
+  else{ Array.from(answersEl.children).forEach(b=>{ if(b.textContent===choice) b.classList.add('wrong'); if(b.textContent===q.id) b.classList.add('correct'); }); playSfx('wrong'); }
+  // update global score
+  if(correct) score = Math.max(0, score+1); else score = Math.max(0, score-1);
+  if(score>best) best=score;
+  localStorage.setItem('globalScore',String(score)); localStorage.setItem('globalBest',String(best));
+  scoreEl.textContent = score; bestEl.textContent = best;
+  // update combo listen progress
+  const p = loadCombo('listen',selectedLevel,selectedCat); p.attempts=(p.attempts||0)+1; if(correct) p.correct=(p.correct||0)+1; saveCombo('listen',selectedLevel,selectedCat,p);
+  updateComboDisplays();
+  setTimeout(()=> nextListening(),900);
+}
+
+/* reveal answer */
+function revealListening(){
+  Array.from(answersEl.children).forEach(b=>{});
+  // show correct
+  const lastIdx = idx-1; const q = shuffled[(lastIdx<0?0:lastIdx)]; if(!q) return; Array.from(answersEl.children).forEach(b=>{ if(b.textContent===q.id) b.classList.add('correct');});
+  tts(q.id);
+}
+
+/* update combo displays */
+function updateComboDisplays(){
+  const p = loadCombo('listen',selectedLevel,selectedCat);
+  comboProgressEl.textContent = `${p.correct||0} / ${TARGET} correct`;
+  const pct = progressPct('listen',selectedLevel,selectedCat); comboBarEl.style.width = pct + '%'; comboBarEl.style.background = pctColor(pct);
+
+  const sp = loadCombo('speak',selectedLevel,selectedCat);
+  speakComboProgressEl.textContent = `${sp.correct||0} / ${TARGET} correct`;
+  const spct = progressPct('speak',selectedLevel,selectedCat); speakComboBarEl.style.width = spct + '%'; speakComboBarEl.style.background = pctColor(spct);
+}
+
+/* SPEAKING MODE */
+/* We'll use Web Speech API (SpeechRecognition). Recognizer may vary by browser. */
+let recognition = null;
+let speakingAccept = true;
+let currentSpeak = null;
+
+function initRecognition(){
+  if(!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) return false;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  recognition = new SR();
+  recognition.lang = 'id-ID';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 3;
+  recognition.onresult = (e)=>{ onSpeechResult(e); };
+  recognition.onerror = (e)=>{ onSpeechError(e); };
+  recognition.onend = ()=>{ micBtn.classList.remove('recording'); sTimer.textContent = ''; };
+  return true;
+}
+
+function startListeningForSpeech(){
+  if(!recognition){ const ok = initRecognition(); if(!ok){ alert('Speech recognition not supported in this browser. Use Chrome on Android or Edge/Chrome on desktop.'); return; } }
+  try{
+    recognition.start();
+    micBtn.classList.add('recording');
+    sTimer.textContent = 'Listening...';
+  }catch(e){ console.warn('rec start', e); }
+}
+
+function onSpeechResult(e){
+  const text = Array.from(e.results).map(r=> r[0].transcript).join(' ').trim();
+  micBtn.classList.remove('recording');
+  sTimer.textContent = '';
+  evaluateSpeech(text);
+}
+
+function onSpeechError(e){
+  micBtn.classList.remove('recording');
+  sTimer.textContent = '';
+  sResult.textContent = 'Recognition error, try again.';
+}
+
+/* normalize helper */
+function normalize(s){ return s.toLowerCase().replace(/[^\w\s\u00C0-\u024F\u1E00-\u1EFF\u0100-\u017F\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim(); }
+
+/* evaluate speech by level */
+function evaluateSpeech(spoken){
+  if(!currentSpeak) return;
+  const expected = currentSpeak.id;
+  const lvl = currentSpeak.level;
+  const normSpoken = normalize(spoken);
+  const normExpected = normalize(expected);
+
+  // split into words
+  const sWords = normSpoken.split(' ').filter(Boolean);
+  const eWords = normExpected.split(' ').filter(Boolean);
+  // count overlap
+  let matches = 0;
+  for(const w of eWords){ if(sWords.includes(w)) matches++; }
+  const matchRatio = eWords.length ? (matches / eWords.length) : 0;
+
+  let success = false;
+  if(lvl === 'easy'){
+    // accept if at least one keyword overlaps OR any non-trivial match
+    success = matches >= 1;
+  } else if(lvl === 'medium'){
+    // require majority of words matched (>=60%)
+    success = matchRatio >= 0.6;
+  } else {
+    // hard: require very high match (>=0.9) or exact
+    success = (matchRatio >= 0.9) || (normSpoken === normExpected);
+  }
+
+  if(success){
+    sResult.textContent = `Good — recognized: "${spoken}"`;
+    playSfx('correct');
+    // update speak combo progress
+    const p = loadCombo('speak',selectedLevel,selectedCat); p.attempts=(p.attempts||0)+1; p.correct=(p.correct||0)+1; saveCombo('speak',selectedLevel,selectedCat,p);
+    // global score + update
+    score = Math.max(0, score+1); if(score>best) best=score; localStorage.setItem('globalScore',String(score)); localStorage.setItem('globalBest',String(best));
+    scoreEl.textContent = score; bestEl.textContent = best;
+  } else {
+    sResult.textContent = `Try again — recognized: "${spoken}"`;
+    playSfx('wrong');
+    const p = loadCombo('speak',selectedLevel,selectedCat); p.attempts=(p.attempts||0)+1; saveCombo('speak',selectedLevel,selectedCat,p);
+    score = Math.max(0, score-1); localStorage.setItem('globalScore',String(score)); scoreEl.textContent = score;
+  }
+  updateComboDisplays();
+  // after small delay, auto next speak question
+  setTimeout(()=> nextSpeakQuestion(), 1000);
+}
+
+/* present next speaking question */
+function buildSpeakPool(){
+  // reuse buildPool logic but ensure we have items
+  buildPool();
+  // create a separate shuffled list for speak if needed
+  shuffled = shuffle(pool.slice()); idx = 0;
+}
+
+function nextSpeakQuestion(){
+  if(shuffled.length===0){ sQuestion.textContent='No speak questions for this combo'; return; }
+  if(idx>=shuffled.length){ shuffled = shuffle(pool.slice()); idx=0; }
+  currentSpeak = shuffled[idx++];
+  sQuestion.textContent = `Say in Indonesian: "${currentSpeak.en}"`;
+  sSub.textContent = '';
+  sResult.textContent = '';
+  sHint.textContent = 'Listen first — tap Enable Audio if muted';
+  // pronounce the phrase (if audio enabled)
+  setTimeout(()=> tts(currentSpeak.id), 200);
+}
+
+/* event handlers */
+document.getElementById('enableAudio').addEventListener('click', ()=>{ try{ initAudio(); }catch(e){console.warn(e)} });
+document.getElementById('resetAll').addEventListener('click', ()=>{ if(confirm('Reset all progress and scores?')){ LEVELS.forEach(l=> CATS.forEach(c=> localStorage.removeItem(comboKey('listen',l,c)))); LEVELS.forEach(l=> CATS.forEach(c=> localStorage.removeItem(comboKey('speak',l,c)))); localStorage.removeItem('globalScore'); localStorage.removeItem('globalBest'); score=0;best=0; scoreEl.textContent=score; bestEl.textContent=best; renderOptions(); updateComboDisplays(); } });
+
+tabListen.addEventListener('click', ()=>{ tabListen.classList.add('active'); tabSpeak.classList.remove('active'); listenArea.style.display='block'; speakArea.style.display='none'; updateComboDisplays(); });
+tabSpeak.addEventListener('click', ()=>{ tabSpeak.classList.add('active'); tabListen.classList.remove('active'); listenArea.style.display='none'; speakArea.style.display='block'; updateComboDisplays(); initRecognition(); nextSpeakQuestion(); });
+
+document.getElementById('nextBtn').addEventListener('click', ()=> nextListening());
+document.getElementById('revealBtn').addEventListener('click', ()=> revealListening());
+document.getElementById('resetComboBtn').addEventListener('click', ()=>{ if(confirm('Reset listen progress for this combo?')){ saveCombo('listen',selectedLevel,selectedCat,{correct:0,attempts:0}); renderOptions(); updateComboDisplays(); } });
+document.getElementById('resetSpeakComboBtn').addEventListener('click', ()=>{ if(confirm('Reset speak progress for this combo?')){ saveCombo('speak',selectedLevel,selectedCat,{correct:0,attempts:0}); renderOptions(); updateComboDisplays(); } });
+
+micBtn.addEventListener('click', ()=>{ // start recognition
+  sResult.textContent = '';
+  if(!audioCtx) try{ initAudio(); }catch(e){};
+  startListeningForSpeech();
+});
+
+document.getElementById('nextSpeakBtn').addEventListener('click', ()=> nextSpeakQuestion());
+
+/* helper to compute pct and color */
+function progressPct(mode, level, cat){ const p = loadCombo(mode,level,cat); return Math.min(100, Math.round(((p.correct||0)/TARGET)*100)); }
+function pctColor(p){ if(p<=33) return 'var(--bad)'; if(p<=66) return 'var(--warn)'; return 'var(--good)'; }
+
+/* initial UI render */
+function updateDisplays(){ renderOptions(); updateComboDisplays(); scoreEl.textContent = score; bestEl.textContent = best; questionEl.textContent='Choose Level & Category to start'; }
+function init(){ renderOptions(); buildPool(); updateDisplays(); nextListening(); updateComboDisplays(); }
+init();
+
+</script>
+</body>
+</html>
+"""
+
+file_path = "/mnt/data/bahasa-play-with-speaking.html"
+with open(file_path, "w", encoding="utf-8") as f:
+    f.write(html_with_speaking)
+
+file_path
